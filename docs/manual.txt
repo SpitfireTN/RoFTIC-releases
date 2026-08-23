@@ -1,0 +1,1276 @@
+ROFTIC MANUAL (C EDITION)
+Reign of Fire BBS C-Net/5 TIC / Nodelist / TrapList Processor
+Version 3.2C
+===============================================================================
+
+Author: Gary "Spitfire" McCulloch
+Site:   https://www.rofbbs.com
+BBS:    call.rofbbs.com:6800
+
+This manual contains the full SysOp documentation for the compiled Amiga C
+edition of ROFTIC. For a short Aminet-style overview, see readme.txt.
+
+This is a from-scratch C port of the original roftic.rexx (ARexx) processor.
+Everywhere this manual describes FTN/nodelist behavior, that behavior is
+identical to the REXX version -- only how the program runs (compiled
+executable vs. interpreted script, direct library calls vs. Shell forks) is
+different. Where the two editions genuinely differ in behavior, it is called
+out explicitly.
+
+
+===============================================================================
+TABLE OF CONTENTS
+===============================================================================
+
+01. What ROFTIC Does
+02. Requirements
+03. Files Included
+04. Recommended Directory Layout
+05. Configuration
+06. roftic.cfg Area Mapping
+07. Nodelist Detection Rules
+08. Archived Nodelist Handling
+09. Normal File Echo Handling
+10. TIC File Processing Flow
+11. TrapList Handling
+12. Running the Program
+13. Testing Procedure
+14. Sample TIC Files
+15. Logging
+16. Common Log Messages
+17. Troubleshooting
+18. Best Practices
+19. Security Notes
+20. Differences From the REXX Edition
+21. Version History
+22. Disclaimer
+23. Credits and Contact
+
+
+===============================================================================
+01. WHAT ROFTIC DOES
+===============================================================================
+
+ROFTIC is a compiled Amiga C program that processes TIC files for C-Net/5
+Amiga Pro SysOps.
+
+The program watches an inbound directory for incoming FTN-style TIC files and
+the files referenced by those TICs. It reads the important TIC fields, decides
+whether each file is a normal file echo file or a nodelist, and then performs
+the correct action.
+
+For normal file echo files, ROFTIC:
+
+1. Reads the TIC AREA.
+2. Looks up the AREA in roftic.cfg.
+3. Copies the file to the configured C-Net/5 file area.
+4. Verifies the destination copy.
+5. Deletes the inbound file only after successful verification.
+6. Moves or deletes the TIC based on MOVETIC.
+
+For nodelist files, ROFTIC:
+
+1. Reads the TIC FILE and AREA fields.
+2. Detects plain nodelists or FTN day-of-year nodelist archives.
+3. Stages the file in a temporary directory.
+4. Extracts the archive if needed.
+5. Searches for the actual nodelist file.
+6. Copies the verified nodelist to Nodelist:.
+7. Removes older matching nodelists only after successful verification.
+8. Deletes the inbound file only after successful verification.
+9. Moves or deletes the TIC based on MOVETIC.
+10. Runs TrapList only if a nodelist was successfully installed.
+
+The program is designed to fail safely. If anything important fails, the
+inbound file and TIC are left alone so the SysOp can fix the problem and
+rerun the processor.
+
+
+===============================================================================
+02. REQUIREMENTS
+===============================================================================
+
+This program is intended for:
+
+* Commodore Amiga, real or emulated, AmigaOS 3.0 or newer (m68k)
+* C-Net/5 Amiga Pro
+* A working FTN mailer/tosser setup
+* Incoming TIC files and matching received files
+* C-Net/5 file directories already created
+* C-Net/5 nodelist directory already assigned or available
+* TrapList available
+
+ROFTIC is a standalone compiled executable. It has no ARexx dependency and
+does not need ARexx running.
+
+Typical C-Net/5 maintenance utilities are located in:
+
+Mail:bin/
+
+Examples:
+
+Mail:bin/TrapList
+Mail:bin/Toss
+
+
+-------------------------------------------------------------------------------
+Optional archivers
+-------------------------------------------------------------------------------
+
+ROFTIC only needs the archivers required by the nodelist archives your links
+actually send.
+
+Recommended archivers:
+
+* UnZip   - FTN .Z## nodelist archives
+* LHA     - FTN .L## nodelist archives
+* ARC     - FTN .A## nodelist archives
+* ARJ     - FTN .J## nodelist archives
+* RAR     - FTN .R## nodelist archives
+
+Optional modern single-file compression support may also be used if those
+tools exist on the system:
+
+* GZip
+* XZ
+* ZSTD
+
+Different Amiga ports of archive tools may use slightly different syntax. If
+extraction fails, ROFTIC logs the problem and leaves the inbound file and TIC
+untouched.
+
+
+===============================================================================
+03. FILES INCLUDED
+===============================================================================
+
+The ROF_TIC package should include:
+
+roftic                    Compiled AmigaOS executable (m68k, AmigaOS 3.0+)
+readme.txt                Short Aminet-style overview
+manual.txt                Full SysOp manual
+roftic-example.cfg        Example AREA to C-Net/5 file directory map
+
+Before live use, copy roftic-example.cfg to:
+
+roftic.cfg
+
+Then edit it for your local file areas.
+
+There is no roftic.info Workbench icon included with this release; run
+ROFTIC from a Shell or from your C-Net/5 event/menu setup.
+
+
+===============================================================================
+04. RECOMMENDED DIRECTORY LAYOUT
+===============================================================================
+
+A common C-Net/5 setup looks like this:
+
+Mail:ROF_TIC/roftic
+Mail:ROF_TIC/roftic.cfg
+Mail:bin/TrapList
+Inbound:
+Nodelist:
+Echomail:Inbound_Temp/RoFTIC
+Echomail:Processed
+UDBase0:FTN_FILES/
+UDBase0:CNET_MODS/
+UDBase0:AMIGA_UTILS/
+
+These are this release's default paths. Set any of them in roftic.cfg's
+settings block if your system's assigns differ -- see CONFIGURATION below.
+
+
+-------------------------------------------------------------------------------
+Nodelist directory
+-------------------------------------------------------------------------------
+
+C-Net/5 nodelists should normally be stored here:
+
+CNet:Nodelist/
+
+If proper assigns are set up, this should work:
+
+Nodelist:
+
+ROFTIC stages and verifies nodelists before installing them into this
+directory.
+
+
+-------------------------------------------------------------------------------
+File area directories
+-------------------------------------------------------------------------------
+
+C-Net/5 file areas normally live under:
+
+UDBase0:
+
+Examples:
+
+UDBase0:FTN_FILES/
+UDBase0:CNET_MODS/
+UDBase0:AMIGA_UTILS/
+UDBase0:COMMODORE/
+UDBase0:DOORS/
+UDBase0:UPLOADS/
+
+ROFTIC maps normal TIC AREA names to these directories using roftic.cfg.
+
+
+===============================================================================
+05. CONFIGURATION
+===============================================================================
+
+ROFTIC's paths and behavior flags can be set in an optional settings block
+at the top of roftic.cfg -- the same file that holds the AREA to C-Net/5
+directory map. Each setting is a keyword followed by its value, recognized
+wherever it appears in the file (not by line position), one per line:
+
+TICDIR       Inbound:
+NODELISTDIR  Nodelist:
+TEMPDIR      Echomail:Inbound_Temp/RoFTIC
+PROCESSED    Echomail:Processed
+LOGFILE      SysData:log/RoF_TIC.log
+TRAPLIST     Mail:bin/traplist
+MOVETIC      1
+LOGMODE      SHORT
+
+Every keyword is optional. Anything you don't set -- including leaving the
+whole settings block out entirely -- keeps this release's compiled-in
+default, which is the value shown for each one above. An existing
+area-mapping-only roftic.cfg from an earlier release still works exactly as
+before; nothing about the AREA mapping format below changed.
+
+TICCFG (the location of roftic.cfg itself) is the one setting that isn't
+in this list and can't be. ROFTIC needs to know where roftic.cfg is before
+it can read anything out of it, so that one path is still a compiled-in
+constant. Changing it requires the source and a recompile with the
+bebbo/amiga-gcc cross-compiler.
+
+If a keyword is misspelled or mistyped, ROFTIC won't recognize it as a
+setting -- it falls through and gets treated as an ordinary (and almost
+certainly unmatched) AREA mapping line instead, silently. Double-check
+spelling if a setting doesn't seem to be taking effect.
+
+
+-------------------------------------------------------------------------------
+TICDIR
+-------------------------------------------------------------------------------
+
+TICDIR is the directory where incoming TIC files and matching received files
+are located.
+
+Default: TICDIR       Inbound:
+
+
+-------------------------------------------------------------------------------
+NODELISTDIR
+-------------------------------------------------------------------------------
+
+NODELISTDIR is where verified nodelists are installed.
+
+Default: NODELISTDIR  Nodelist:
+
+
+-------------------------------------------------------------------------------
+TEMPDIR
+-------------------------------------------------------------------------------
+
+TEMPDIR is used for temporary nodelist staging and archive extraction.
+
+Default: TEMPDIR      Echomail:Inbound_Temp/RoFTIC
+
+Do not use it for permanent storage.
+
+
+-------------------------------------------------------------------------------
+PROCESSED
+-------------------------------------------------------------------------------
+
+PROCESSED is where TIC files are copied when MOVETIC is enabled.
+
+Default: PROCESSED    Echomail:Processed
+
+Keeping processed TIC files is useful during testing.
+
+
+-------------------------------------------------------------------------------
+LOGFILE
+-------------------------------------------------------------------------------
+
+ROFTIC writes a log only when TIC files exist to process.
+
+Default: LOGFILE      SysData:log/RoF_TIC.log
+
+
+-------------------------------------------------------------------------------
+TRAPLIST
+-------------------------------------------------------------------------------
+
+TrapList is normally located in:
+
+Mail:bin/TrapList
+
+Default: TRAPLIST     Mail:bin/traplist
+
+ROFTIC calls TrapList only after a successful nodelist update.
+
+
+-------------------------------------------------------------------------------
+MOVETIC
+-------------------------------------------------------------------------------
+
+MOVETIC controls what happens to TIC files after successful processing.
+
+MOVETIC 0
+
+Deletes the TIC after successful processing.
+
+MOVETIC 1 (this release's default)
+
+Moves the TIC to the configured processed directory after successful
+processing.
+
+
+-------------------------------------------------------------------------------
+LOGMODE
+-------------------------------------------------------------------------------
+
+LOGMODE controls how much information is written to the log file.
+
+LOGMODE SHORT (this release's default)
+
+Writes a clean production-style log. This mode records the important results
+only, such as:
+
+* The startup banner (version, telnet/dial-up/SSH contact info)
+* Files processed
+* Where normal TIC files were delivered
+* Where nodelists were installed
+* Whether TrapList ran
+* Warnings and errors
+* Final processing summary
+
+This is recommended for normal day-to-day use.
+
+LOGMODE FULL
+
+Writes the detailed troubleshooting log. This mode records each major internal
+step, including copy commands, delete commands, extraction commands, return
+codes, verification checks, staging actions, and cleanup messages.
+
+This is recommended while testing, setting up new areas, troubleshooting
+archivers, or diagnosing failed TIC processing. Take effect on the next
+run -- no recompile needed, just edit roftic.cfg. Lowercase (full/short) is
+also accepted; the value is matched case-insensitively.
+
+Even in SHORT mode, warnings and errors are still logged.
+
+
+===============================================================================
+06. ROFTIC.CFG AREA MAPPING
+===============================================================================
+
+This is the second part of roftic.cfg, below the optional settings block
+covered in section 05. Each normal TIC AREA must be mapped to a C-Net/5
+file area destination.
+
+Example roftic.cfg:
+
+FTN_FILES       UDBase0:FTN_FILES/
+CNET_MODS       UDBase0:CNET_MODS/
+AMIGA_UTILS     UDBase0:AMIGA_UTILS/
+COMMODORE       UDBase0:COMMODORE/
+BBS_ADS         UDBase0:BBS_ADS/
+
+The AREA name must match the AREA line inside the incoming TIC file. Matching
+is case-insensitive.
+
+Example TIC:
+
+Area CNET_MODS
+File coolmod.lha
+
+Example destination:
+
+UDBase0:CNET_MODS/coolmod.lha
+
+If an AREA is not configured and the TIC is not detected as a nodelist,
+ROFTIC logs the unknown area and leaves the file inbound. The SysOp can then
+add the area to roftic.cfg and rerun the processor.
+
+Avoid naming an AREA exactly TICDIR, NODELISTDIR, TEMPDIR, PROCESSED,
+LOGFILE, TRAPLIST, MOVETIC, or LOGMODE -- those eight names are reserved for
+the settings block in section 05 and won't be read as an AREA mapping.
+
+Lines in roftic.cfg beginning with ; or # are treated as comments and
+ignored, same as blank lines.
+
+
+===============================================================================
+07. NODELIST DETECTION RULES
+===============================================================================
+
+ROFTIC uses conservative generic detection so it can work for many SysOps
+and networks without relying on ROF-specific names.
+
+Nodelists are automatically detected by filename pattern.
+
+
+-------------------------------------------------------------------------------
+Plain numeric nodelists
+-------------------------------------------------------------------------------
+
+Examples:
+
+ARAKNET.170
+CNET.170
+DISCIPLE.170
+NETWORK.170
+FIDONET.170
+
+A numeric extension is the strongest automatic indication that the file is a
+nodelist-style file.
+
+
+-------------------------------------------------------------------------------
+FTN day-of-year nodelist archives
+-------------------------------------------------------------------------------
+
+Examples:
+
+NETWORK.Z70
+NETWORK.L70
+NETWORK.A70
+NETWORK.J70
+NETWORK.R70
+
+These are treated as nodelist archives because the extension follows the FTN
+nodelist archive pattern: a Z/L/A/J/R letter followed by an all-numeric day
+code.
+
+Common meaning:
+
+.Z## = ZIP archive
+.L## = LHA/LZH archive
+.A## = ARC archive
+.J## = ARJ archive
+.R## = RAR archive
+
+
+-------------------------------------------------------------------------------
+Historical FTN archive extension styles
+-------------------------------------------------------------------------------
+
+Some older FTN setups may use historical archive extensions such as:
+
+.NNA
+.AXA
+.NNJ
+.NNR
+
+These are specific enough to be treated as nodelist archive styles.
+
+
+-------------------------------------------------------------------------------
+What is NOT automatically a nodelist
+-------------------------------------------------------------------------------
+
+Plain archive extensions by themselves are not enough:
+
+.ZIP
+.LHA
+.LZH
+.ARC
+.ARJ
+.RAR
+.GZ
+.XZ
+.ZST
+
+A ZIP file may be an infopack, a documentation package, a utility archive, or a
+normal file echo. It should be routed by TIC AREA unless its filename follows an
+FTN day-of-year nodelist archive pattern.
+
+This prevents infopacks from being misrouted just because their TIC description
+mentions that the package contains a current nodelist.
+
+
+===============================================================================
+08. ARCHIVED NODELIST HANDLING
+===============================================================================
+
+When a nodelist archive is received, ROFTIC handles it carefully.
+
+Processing flow:
+
+1. Read the TIC.
+2. Identify the FILE line.
+3. Determine whether the FILE uses an FTN nodelist archive pattern.
+4. Select the required archiver.
+5. Confirm the archiver exists.
+6. Extract the archive to the temp directory.
+7. Search the temp directory for the actual nodelist.
+8. Verify the temp nodelist exists.
+9. Copy the nodelist to Nodelist:.
+10. Verify the final nodelist copy.
+11. Delete old matching nodelists only after the new one is safe.
+12. Delete the inbound archive only after success.
+13. Move or delete the TIC.
+14. Run TrapList after at least one successful nodelist update.
+
+If any step fails, the inbound file and TIC remain in place.
+
+
+-------------------------------------------------------------------------------
+Fallback search after extraction
+-------------------------------------------------------------------------------
+
+After extraction, the program searches for the new nodelist in this order:
+
+1. First file in the temp directory whose name (case-insensitive) starts with
+   the archive's base name and whose extension is purely numeric.
+
+2. First file in the temp directory whose name contains NODELIST or AMYLIST.
+
+If no usable nodelist is found, the old nodelist is kept, the inbound file is
+kept, the TIC is kept, and TrapList is not run.
+
+
+===============================================================================
+09. NORMAL FILE ECHO HANDLING
+===============================================================================
+
+Normal file echo files are routed by AREA.
+
+Example TIC:
+
+Area CNET_MODS
+File cnettool.lha
+Desc Example C-Net/5 utility
+
+ROFTIC reads:
+
+AREA CNET_MODS
+FILE cnettool.lha
+
+Then it looks in roftic.cfg for:
+
+CNET_MODS       UDBase0:CNET_MODS/
+
+If found, it copies:
+
+Inbound:cnettool.lha
+
+to:
+
+UDBase0:CNET_MODS/cnettool.lha
+
+The destination copy is verified before the inbound file is deleted.
+
+
+===============================================================================
+10. TIC FILE PROCESSING FLOW
+===============================================================================
+
+For each TIC file, ROFTIC performs the following basic steps:
+
+1. Builds a list of incoming .tic files.
+2. Reads each TIC one at a time.
+3. Extracts FILE and AREA. Other TIC fields (ORIGIN, DESC, CRC, SIZE, and so
+   on) are ignored -- they play no part in routing decisions.
+4. Checks whether FILE and AREA exist; skips the TIC (leaving it in place)
+   if either is missing.
+5. Classifies the file as nodelist or normal file echo.
+6. Routes normal file echo files by roftic.cfg.
+7. Processes nodelists through staging/extraction/verification.
+8. Moves or deletes the processed TIC after success.
+9. Updates counters.
+10. Runs TrapList only if needed.
+
+
+===============================================================================
+11. TRAPLIST HANDLING
+===============================================================================
+
+TrapList should only run after a valid nodelist has been received and installed
+successfully.
+
+ROFTIC tracks whether any nodelist was updated during the run and calls
+TrapList once, after all TICs are processed, only if that flag is set.
+
+TrapList is not run for normal file echo traffic.
+
+Expected log for nodelist update:
+
+Nodelist updated
+Running TrapList
+TrapList completed
+
+Expected log for file echo only:
+
+No nodelists updated
+TrapList not run
+
+
+===============================================================================
+12. RUNNING THE PROGRAM
+===============================================================================
+
+From AmigaDOS Shell:
+
+Mail:ROF_TIC/roftic
+
+From C-Net/5, call the program from your event, maintenance command, or menu
+setup.
+
+Suggested mail processing flow:
+
+1. Mailer receives packets, TIC files, and files.
+2. C-Net/5 Toss is run, if needed.
+3. ROFTIC is run.
+4. File echo TICs are routed to UDBase0: file areas.
+5. Nodelists are installed into Nodelist:.
+6. TrapList runs only when needed.
+
+ROFTIC takes no command-line arguments; all behavior is controlled by
+roftic.cfg (settings block and area map) plus the TICCFG location itself,
+which is compiled in.
+
+
+===============================================================================
+13. TESTING PROCEDURE
+===============================================================================
+
+Test carefully before using ROFTIC on live file echoes.
+
+
+-------------------------------------------------------------------------------
+Test a normal file area
+-------------------------------------------------------------------------------
+
+1. Place a test file in your inbound directory.
+
+   Example:
+
+   cnettool.lha
+
+2. Create a matching TIC file.
+
+   Example:
+
+   cnettool.tic
+
+3. Add:
+
+   Area CNET_MODS
+   File cnettool.lha
+
+4. Configure CNET_MODS in roftic.cfg:
+
+   CNET_MODS       UDBase0:CNET_MODS/
+
+5. Run:
+
+   Mail:ROF_TIC/roftic
+
+6. Confirm that the file was copied to:
+
+   UDBase0:CNET_MODS/cnettool.lha
+
+7. Confirm the inbound file and TIC were removed or moved according to MOVETIC.
+
+
+-------------------------------------------------------------------------------
+Test a plain nodelist
+-------------------------------------------------------------------------------
+
+1. Place a test nodelist in the inbound directory.
+
+   Example:
+
+   ARAKNET.170
+
+2. Create a matching TIC.
+
+   Example:
+
+   ARAKNET.tic
+
+3. Add:
+
+   Area ARAK_NODELIST
+   File ARAKNET.170
+   Desc ArakNet weekly nodelist
+
+4. Run ROFTIC.
+
+5. Confirm that the nodelist was installed into:
+
+   Nodelist:ARAKNET.170
+
+6. Confirm TrapList ran.
+
+
+-------------------------------------------------------------------------------
+Test an archived nodelist
+-------------------------------------------------------------------------------
+
+1. Place a test archive in the inbound directory.
+
+   Example:
+
+   AmyList.l70
+
+2. Make sure the archive contains a nodelist such as:
+
+   AMYLIST.170
+
+3. Create a matching TIC:
+
+   Area AMYLIST
+   File AmyList.l70
+   Areadesc AmigaNet nodelist
+   Desc AmigaNet Nodelist for day 170
+
+4. Make sure the required archiver exists.
+
+   Example:
+
+   C:LHA
+
+5. Run ROFTIC.
+
+6. Confirm the archive was extracted into temp.
+
+7. Confirm the extracted nodelist was installed into Nodelist:.
+
+8. Confirm TrapList ran.
+
+
+-------------------------------------------------------------------------------
+Test missing archiver safety
+-------------------------------------------------------------------------------
+
+1. Temporarily rename or remove the needed test archiver.
+2. Run ROFTIC against an archive requiring that archiver.
+3. Confirm the log reports the missing archiver.
+4. Confirm the inbound archive and TIC remain in place.
+5. Restore the archiver and rerun the test.
+
+
+-------------------------------------------------------------------------------
+Test infopack ZIP routing
+-------------------------------------------------------------------------------
+
+1. Place a ZIP package in inbound.
+
+   Example:
+
+   NETPCK.ZIP
+
+2. Create a TIC using a normal AREA.
+
+   Area NET_INFO
+   File NETPCK.ZIP
+   Desc Network information packet
+
+3. Add NET_INFO to roftic.cfg.
+
+4. Run ROFTIC.
+
+5. Confirm the ZIP goes through Area Route, not Nodelist Route.
+
+6. Confirm TrapList does not run.
+
+
+===============================================================================
+14. SAMPLE TIC FILES
+===============================================================================
+
+-------------------------------------------------------------------------------
+Normal file echo TIC
+-------------------------------------------------------------------------------
+
+Area CNET_MODS
+Origin 10:100/1
+From 10:100/0
+File cnettool.lha
+Desc Example C-Net/5 utility
+Crc 12345678
+Size 12345
+
+Result:
+
+The file is copied to the destination configured for CNET_MODS in roftic.cfg.
+Fields other than Area and File (Origin, From, Desc, Crc, Size) are present
+in a real TIC but are not read by ROFTIC.
+
+
+-------------------------------------------------------------------------------
+Plain nodelist TIC
+-------------------------------------------------------------------------------
+
+Area ARAK_NODELIST
+Origin 10:100/0
+From 10:100/0
+File ARAKNET.170
+Desc ArakNet weekly nodelist
+Crc 12345678
+Size 12345
+
+Result:
+
+The nodelist is installed into Nodelist: and TrapList runs.
+
+
+-------------------------------------------------------------------------------
+Archived nodelist TIC
+-------------------------------------------------------------------------------
+
+Created by HTick
+File AmyList.l70
+Area AMYLIST
+Areadesc AmigaNet nodelist
+Desc AmigaNet Nodelist for day 170 and year 2026
+Replaces AmyList.l70
+From 39:902/0
+To 39:902/518
+Size 3553
+Crc 21A661D7
+
+Result:
+
+The program recognizes the .L70 FTN day-of-year archive, uses LHA, extracts
+the archive, finds the numeric nodelist, installs it into Nodelist:, and runs
+TrapList after success.
+
+
+-------------------------------------------------------------------------------
+Infopack TIC
+-------------------------------------------------------------------------------
+
+Created By Mystic BBS
+Area NET_INFO
+AreaDesc Network Nodelist and Infopacks
+File NETPCK.ZIP
+Size 24450
+CRC 12345678
+Desc Network Information Packet
+LDesc Includes docs, application, current nodelist, and readme files
+
+Result:
+
+The ZIP is routed by AREA through roftic.cfg. It is not treated as a nodelist
+just because the description mentions a current nodelist.
+
+
+===============================================================================
+15. LOGGING
+===============================================================================
+
+ROFTIC writes detailed information to the configured log file.
+
+The log may include:
+
+* Program startup
+* Inbound TIC directory
+* Nodelist directory
+* Temporary directory
+* Processed TIC directory
+* Each TIC file found
+* Parsed FILE and AREA
+* Whether the TIC went through Area Route or Nodelist Route
+* Selected archiver
+* Missing archiver warnings
+* Extract commands and return codes
+* Copy commands and return codes
+* Verification results
+* TrapList execution
+* Errors
+* Cleanup status
+* Processing summary
+
+The program only creates a log entry when one or more TIC files exist to
+process.
+
+
+===============================================================================
+16. COMMON LOG MESSAGES
+===============================================================================
+
+-------------------------------------------------------------------------------
+No TIC files found
+-------------------------------------------------------------------------------
+
+No .TIC files were found in the configured inbound directory. This may simply
+mean there is nothing to process. No log entry is written for this case.
+
+
+-------------------------------------------------------------------------------
+Missing FILE or AREA
+-------------------------------------------------------------------------------
+
+The TIC did not contain a usable FILE or AREA line. Review the TIC manually.
+
+
+-------------------------------------------------------------------------------
+No config for area
+-------------------------------------------------------------------------------
+
+The TIC contains an AREA that is not configured in roftic.cfg, and the file was
+not detected as a nodelist. Add the AREA to roftic.cfg or review the TIC.
+
+
+-------------------------------------------------------------------------------
+Required archiver missing
+-------------------------------------------------------------------------------
+
+The TIC was detected as a nodelist archive, but the required archiver was not
+found.
+
+Example:
+
+ERROR: Required archiver missing
+......Tool: LHA
+......File: AmyList.l70
+Inbound file kept
+TIC left inbound
+
+Install the archiver or adjust the command name/path.
+
+
+-------------------------------------------------------------------------------
+Archive extract failed
+-------------------------------------------------------------------------------
+
+The archiver was found, but extraction failed.
+
+Check:
+
+* Whether the archive is damaged
+* Whether the archiver syntax matches your Amiga port
+* Whether the temp directory exists
+* Whether there is enough disk space
+* Whether permissions are correct
+
+The inbound file and TIC are left in place.
+
+
+-------------------------------------------------------------------------------
+No new nodelist found
+-------------------------------------------------------------------------------
+
+The archive was extracted or the plain file was staged, but no usable nodelist
+was found in temp.
+
+Check:
+
+* What filename was extracted
+* Whether the extracted file has a numeric extension
+* Whether the archive extracted into a subdirectory
+* Whether the archive contains docs instead of a nodelist
+* Whether the internal nodelist name differs from the archive name
+
+
+-------------------------------------------------------------------------------
+Nodelist updated
+-------------------------------------------------------------------------------
+
+A new nodelist was successfully installed into the nodelist directory.
+TrapList should run after this message.
+
+
+-------------------------------------------------------------------------------
+Running TrapList
+-------------------------------------------------------------------------------
+
+ROFTIC is calling the configured TrapList command. This should happen only
+after at least one valid nodelist was successfully processed.
+
+
+===============================================================================
+17. TROUBLESHOOTING
+===============================================================================
+
+-------------------------------------------------------------------------------
+Problem: Program starts but does not find TIC files
+-------------------------------------------------------------------------------
+
+Check:
+
+* TICDIR path
+* File extension
+* Whether TIC files are actually present
+* Amiga assigns and volume names
+* Whether the mailer places TIC files somewhere else
+
+
+-------------------------------------------------------------------------------
+Problem: Program finds TIC files but cannot find the actual file
+-------------------------------------------------------------------------------
+
+Check:
+
+* FILE line inside the TIC
+* Inbound directory
+* Whether the mailer renamed the file
+* Whether files and TICs are stored in different directories
+* Whether the file was already moved by another process
+
+
+-------------------------------------------------------------------------------
+Problem: Program finds AREA but does not know where to put the file
+-------------------------------------------------------------------------------
+
+Check:
+
+* roftic.cfg
+* Spelling of the AREA name
+* Uppercase/lowercase differences
+* Whether the FTN hub uses a different file echo name
+* Whether the TIC should actually be a nodelist
+
+
+-------------------------------------------------------------------------------
+Problem: Normal file echoes are not being placed in the right file area
+-------------------------------------------------------------------------------
+
+Check:
+
+* The UDBase0: destination path
+* Whether the directory exists
+* Whether the AREA name points to the correct destination
+* Whether the destination ends with a trailing slash
+
+Correct:
+
+UDBase0:CNET_MODS/
+
+Incorrect:
+
+UDBase0:CNET_MODS
+
+
+-------------------------------------------------------------------------------
+Problem: Nodelist arrives but is treated as a normal file echo
+-------------------------------------------------------------------------------
+
+Check:
+
+* The filename extension
+* Whether it is a plain numeric nodelist such as NETWORK.170
+* Whether it is a day-of-year archive such as NETWORK.Z70 or NETWORK.L70
+* Whether the archive uses an unusual extension
+
+
+-------------------------------------------------------------------------------
+Problem: Nodelist archive is detected but not extracted
+-------------------------------------------------------------------------------
+
+Check:
+
+* Whether the required archiver is installed
+* Whether the archiver is in C: or the command path
+* Whether the archive is damaged
+* Whether archiver syntax matches your installed port
+
+
+-------------------------------------------------------------------------------
+Problem: Archive extracts but no new nodelist is found
+-------------------------------------------------------------------------------
+
+Check:
+
+* What filename was extracted into temp
+* Whether the extracted file has a numeric extension
+* Whether the extracted file is inside a subdirectory
+* Whether the archive contains documentation instead of a nodelist
+* Whether the expected netname differs from the internal nodelist name
+
+
+-------------------------------------------------------------------------------
+Problem: TrapList does not run
+-------------------------------------------------------------------------------
+
+Check:
+
+* Whether the TIC was detected as a nodelist
+* Whether the required archiver was available
+* Whether the nodelist was copied and verified
+* Whether TRAPLIST points to the right command
+* Whether TrapList works manually
+
+
+-------------------------------------------------------------------------------
+Problem: Program works from Shell but not from C-Net/5
+-------------------------------------------------------------------------------
+
+Check:
+
+* C-Net/5 assigns
+* Current directory
+* Permissions
+* Whether paths are absolute instead of relative
+
+
+===============================================================================
+18. BEST PRACTICES
+===============================================================================
+
+For best results:
+
+* Install ROF_TIC in Mail:
+* Keep TrapList in Mail:bin/
+* Keep Toss in Mail:bin/ if used
+* Install only the archivers your links require
+* Use CNet:Nodelist/ or Nodelist: for nodelists
+* Use UDBase0: directories for file areas
+* Use full AmigaDOS paths instead of relative paths
+* Keep normal file echo routing in roftic.cfg
+* Leave MOVETIC = 1 (this release's default) while testing
+* Review the log after every new area is added
+* Test one file echo at a time
+* Test one nodelist format at a time
+* Test missing-archiver behavior
+* Keep backups before changing your file structure
+* Do not delete processed TIC files until you trust your setup
+* Document your own AREA mappings and archiver locations
+
+
+===============================================================================
+19. SECURITY NOTES
+===============================================================================
+
+Only process TIC files from trusted FTN links.
+
+A TIC processor moves files around your BBS file system. Incorrect TIC files,
+bad area names, damaged archives, or malicious input can cause problems.
+
+Recommended precautions:
+
+* Only accept files from trusted nodes
+* Keep backups of your configuration and file areas
+* Test new file echoes before enabling them live
+* Review logs regularly
+* Keep processed TIC files temporarily for troubleshooting
+* Do not point output paths at important system directories
+* Do not allow unknown TIC areas to write into live file areas
+* Keep archivers in trusted locations
+* Be careful with archives from unknown or untrusted sources
+
+
+===============================================================================
+20. DIFFERENCES FROM THE REXX EDITION
+===============================================================================
+
+This edition is a faithful behavioral port, but a few things are genuinely
+different from roftic.rexx:
+
+* Most configuration lives in roftic.cfg's settings block (see section 05)
+  rather than in the script itself, since there is no script to edit.
+  TICCFG (the location of roftic.cfg) is the one thing still compiled in,
+  since ROFTIC needs it before it can read roftic.cfg at all.
+* No ARexx dependency -- runs as a standalone executable, invoked directly
+  (Mail:ROF_TIC/roftic) rather than via RX.
+* Only the TIC's FILE and AREA fields are read. AREADESC, DESC, LDESC, and
+  other TIC fields may be present in the file but play no part in ROFTIC's
+  decisions, same as they didn't affect routing in the REXX edition either.
+* AmigaDOS housekeeping (MAKEDIR/DELETE/LIST/COPY/verify) runs as direct
+  library calls instead of forked Shell commands. Archive extraction and
+  TrapList still shell out via the same mechanism as before -- those were
+  never the performance cost.
+* No Workbench icon is included with this release.
+
+Everything else -- area routing, nodelist detection, archive handling,
+fallback search, TrapList gating, log format and content, and file layout on
+disk -- is unchanged.
+
+
+===============================================================================
+21. VERSION HISTORY
+===============================================================================
+
+v3.2C - Amiga C Port
+---------------------
+
+* Rewrote roftic.rexx as a native Amiga C program, same behavior, same
+  config values, same log format and file layout on disk.
+* Replaced per-operation AmigaDOS Shell forks (MAKEDIR/DELETE/LIST/COPY/
+  verify) with direct library calls, removing the ~80% of runtime a
+  2026-07-17 profiling pass attributed to ARexx interpreter and shell-fork
+  overhead (of a 3s run, only 0.06s was archive extraction and 0.02s was
+  file copy).
+* No ARexx dependency; runs as a standalone compiled executable.
+* Verified two ways before deployment: cross-compiled with the bebbo/
+  amiga-gcc toolchain and run inside Amiberry, and dynamically tested by
+  compiling the same source natively for the host against synthetic test
+  data covering area routing, ZIP-based and plain numeric-extension
+  nodelist handling, an unmapped area, a malformed TIC missing AREA, and
+  the old-nodelist replace-after-verify edge case.
+* Deployed to Reign of Fire BBS production 2026-07-18, in place of
+  roftic.rexx, and confirmed against a real TIC on the live BBS.
+* Added an optional settings block to roftic.cfg (TICDIR, NODELISTDIR,
+  TEMPDIR, PROCESSED, LOGFILE, TRAPLIST, MOVETIC, LOGMODE), so SysOps with
+  different paths no longer need the source and a cross-compiler just to
+  change them. Any setting left out keeps its compiled-in default, so
+  existing area-mapping-only roftic.cfg files still work unchanged.
+  Verified against synthetic test data covering settings overriding their
+  compiled-in defaults, an old-style cfg with no settings block at all
+  falling back cleanly, and the real shipped roftic-example.cfg (comments,
+  settings, and area map together) end to end.
+* Fixed the startup banner (version, telnet/dial-up/SSH contact info) being
+  silently dropped by the LOGMODE SHORT filter -- it now appears in the log
+  on every run, in both SHORT and FULL, matching what a SysOp actually sees
+  in FULL mode. Previously only the version line survived SHORT filtering.
+
+For the roftic.rexx version history (v1.x through v3.2) that this port
+carries forward, see the original ROFTIC.REXX package's manual.txt.
+
+
+===============================================================================
+22. DISCLAIMER
+===============================================================================
+
+ROFTIC is provided as-is.
+
+Every C-Net/5 system is different. SysOps should test carefully before using
+this program on a live BBS.
+
+The author is not responsible for lost files, incorrect configuration, bad TIC
+files, damaged archives, wrong area mappings, missing archivers, archiver syntax
+differences, or damage caused by improper setup.
+
+Always keep backups.
+
+
+===============================================================================
+23. CREDITS AND CONTACT
+===============================================================================
+
+ROFTIC was written and tested for:
+
+Reign of Fire BBS
+C-Net/5 Amiga Pro
+call.rofbbs.com:6800
+
+Created for the C-Net/5 SysOp community and other retro BBS operators who want
+to automate TIC file handling, nodelist installation, and TrapList updates on
+real or emulated Amiga systems.
+
+Website:
+
+https://www.rofbbs.com
+
+SysOp / Author (REXX original and C port):
+
+Gary "Spitfire" McCulloch
+
+Networks:
+
+ArakNet, CommodoreNet, DiscipleNet, PiNet, and RetroNet
+
+===============================================================================
+END OF MANUAL.TXT                                      SpitfireTN Entertainment
+===============================================================================

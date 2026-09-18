@@ -3,7 +3,7 @@
 An AmigaOS TIC and nodelist processor for FTN systems.
 
 **[Download the latest release](../../releases/latest)** — or get it from
-Aminet as `comm/fido/RoFTICv3_2c.lha`.
+Aminet under `comm/fido`.
 
 A mailer fetches your mail and files. RoFTIC handles what arrives alongside
 them: the `.tic` file-echo announcements, and nodelist distribution.
@@ -14,7 +14,7 @@ them: the `.tic` file-echo announcements, and nodelist distribution.
   them into your nodelist directory.
 - Runs TrapList once, and only when a nodelist actually changed.
 
-Written in C for AmigaOS/m68k. v3.2C is a behavioural port of the earlier
+Written in C for AmigaOS/m68k. v3.3C continues the behavioural port of the earlier
 ARexx `roftic.rexx` v3.2, and is far faster on the housekeeping steps
 because directory and file work happens in-process rather than forking an
 AmigaDOS shell for every operation.

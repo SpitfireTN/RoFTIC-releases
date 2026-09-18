@@ -2,7 +2,7 @@ Short:        C-Net TIC and nodelist processor (compiled Amiga C edition)
 Uploader:     spitfiretn@gmail.com
 Author:       Gary "Spitfire" McCulloch
 Type:         comm/fido
-Version:      3.2C
+Version:      3.3C
 Architecture: m68k-amigaos
 Distribution: Aminet
 Kurz:         C-Net TIC- und Nodelist-Prozessor (kompiliert)
@@ -264,6 +264,30 @@ them immediately.
 ===============================================================================
 VERSION HISTORY
 ===============================================================================
+
+v3.3C - Hang Fixes
+---------------------
+
+* Fixed a hang that could stop RoFTIC part-way through a batch. Because
+  FTN_Poll runs RoFTIC last and C-Net's event scheduler is serial, a stuck
+  run takes the whole board's event queue with it -- no nodelists, no mail
+  tossing, and no further events of any kind until the machine is restarted.
+  The internal directory-clearing helper removed entries while the same
+  directory handle was still being walked, which is undefined behaviour: the
+  scan can restart, skip entries, or never finish. It now selects one entry,
+  closes the directory handle, and only then deletes it, so the directory is
+  never modified while a handle is open on it. Every failure path now stops
+  instead of retrying, so an entry that cannot be removed can no longer spin
+  in its place forever. Seen twice at Reign of Fire, on 2026-08-28 and
+  2026-09-18 -- both Fridays, when the weekly nodelist batch arrives and the
+  nodelist directory is rewritten most heavily.
+* Skip a nodelist whose destination this run has already installed. A network
+  commonly sends the same nodelist twice in one batch -- plain <NET>.<day>
+  and compressed <NET>.z<day>, as separate TIC files resolving to the same
+  unpacked destination. Installing the second was pure redundant work: it
+  re-copied, cleared the directory, then re-copied the very file the first
+  one had just installed. Such a duplicate is now counted as Ignored rather
+  than Skipped, since it is expected input and not a failure.
 
 v3.2C - Amiga C Port
 ---------------------

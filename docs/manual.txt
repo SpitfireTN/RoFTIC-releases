@@ -1200,7 +1200,7 @@ v3.3C - Hang Fixes
   run takes the whole board's event queue with it -- no nodelists, no mail
   tossing, and no further events of any kind until the machine is restarted.
   The internal directory-clearing helper removed entries while the same
-  directory handle was still being walked, which is undefined behaviour: the
+  directory handle was still being walked, which is undefined behavior: the
   scan can restart, skip entries, or never finish. It now selects one entry,
   closes the directory handle, and only then deletes it, so the directory is
   never modified while a handle is open on it. Every failure path now stops
